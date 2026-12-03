@@ -1074,6 +1074,10 @@ export default function ManualInvoiceModal({ onClose, onSubmitted, target = 'san
         rate={draftProduct.rate}
         unitLabel={draftPack ? packName : draftProduct.uom}
         source="the saved product"
+        saleType={draftProduct.sale_type}
+        fixedValue={draftProduct.fixed_notified_value}
+        units={draftProduct.pack_size}
+        uom={draftProduct.uom}
         onUse={(price) => {
           setDraft(
             draftPack

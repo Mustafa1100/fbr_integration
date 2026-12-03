@@ -439,6 +439,10 @@ function ProductModal({ product, uoms, scenarios, customFields, packPricing, onC
         quantity={form.pack_size}
         rate={form.rate}
         unitLabel={unitLabel}
+        saleType={form.sale_type}
+        fixedValue={form.fixed_notified_value}
+        units={form.pack_size}
+        uom={form.uom}
         onUse={(unitPrice) => {
           setForm({ ...form, unit_price: unitPrice })
           setCalcOpen(null)
@@ -453,6 +457,10 @@ function ProductModal({ product, uoms, scenarios, customFields, packPricing, onC
         quantity={1}
         rate={form.rate}
         unitLabel={packLabel}
+        saleType={form.sale_type}
+        fixedValue={form.fixed_notified_value}
+        units={form.pack_size}
+        uom={form.uom}
         onUse={(packPrice) => {
           const price = String(Math.round(Number(packPrice) * 100) / 100)
           setForm({
