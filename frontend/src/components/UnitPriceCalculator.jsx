@@ -26,6 +26,17 @@ export function derivedUnitPrice(inclPrice, quantity, rate) {
   return String(Math.round(unit * 1e6) / 1e6)
 }
 
+// 3rd Schedule Goods are taxed on the fixed / notified value (per UOM), not
+// on the sale price — the same rule the server uses. The tax on one whole
+// product is rate × fixed value × units in it; null when that rule doesn't
+// apply (another sale type, or no fixed value).
+export function fixedValueTax(saleType, fixedValue, units, rate) {
+  const fixed = Number(fixedValue)
+  if (saleType !== '3rd Schedule Goods' || !(fixed > 0) || !(Number(units) > 0)) return null
+  if (!(ratePercent(rate) > 0)) return null
+  return Math.round(((ratePercent(rate) / 100) * fixed * Number(units)) * 100) / 100
+}
+
 // Small optional pop-up. quantity / rate come from where it's opened;
 // `source` names that place for the "fill these in first" note.
 export default function UnitPriceCalculator({
@@ -35,16 +46,30 @@ export default function UnitPriceCalculator({
   onUse,
   onClose,
   source = 'the product form',
+  // 3rd Schedule Goods: tax comes off the fixed / notified value (per
+  // `uom`) × the units in one whole product (`units`), not off the price.
+  saleType = '',
+  fixedValue = '',
+  units = quantity,
+  uom = unitLabel,
 }) {
   const [price, setPrice] = useState('')
   const pct = ratePercent(rate)
+  const fixedTax = fixedValueTax(saleType, fixedValue, units, rate)
   // Both are required: without a rate an empty field would silently count as
   // "no tax" and give a wrong (too high) unit price.
   const missing = [
     !(Number(quantity) > 0) && 'Quantity',
     !(rate || '').trim() && 'Rate',
   ].filter(Boolean)
-  const unit = missing.length ? null : derivedUnitPrice(price, quantity, rate)
+  let unit = missing.length ? null : derivedUnitPrice(price, quantity, rate)
+  // Fixed-value tax is a set amount: price − tax, then ÷ quantity.
+  const left = fixedTax != null && price !== '' ? Number(price) - fixedTax : null
+  if (fixedTax != null && !missing.length) {
+    unit = left != null && left >= 0 && Number(quantity) > 0
+      ? String(Math.round((left / Number(quantity)) * 1e6) / 1e6)
+      : null
+  }
 
   return (
     <Modal title="Calculate unit price" onClose={onClose} width={420}>
@@ -67,7 +92,12 @@ export default function UnitPriceCalculator({
           </p>
           <ol>
             <li>
-              {pct > 0 ? (
+              {fixedTax != null ? (
+                <>
+                  The <b>{pct}% sales tax on the fixed / notified value</b> is taken off: {pct}% × Rs{' '}
+                  {fixedValue} per {uom} × {units} {uom} = <b>Rs {money(fixedTax)}</b>.
+                </>
+              ) : pct > 0 ? (
                 <>
                   The <b>{pct}% sales tax</b> (this product&apos;s rate) is taken off: price ÷{' '}
                   {1 + pct / 100}.
@@ -98,6 +128,17 @@ export default function UnitPriceCalculator({
             <b>Note:</b> the <b>Quantity</b> and <b>Rate</b> on {source} must be filled in first — the
             calculation uses both.
           </p>
+          {saleType === '3rd Schedule Goods' && fixedTax == null && (
+            <p className="calc-note">
+              3rd Schedule Goods: fill in the <b>Fixed / notified value</b> on {source} to take the tax
+              off that value instead.
+            </p>
+          )}
+          {left != null && left < 0 && (
+            <p className="calc-warn">
+              The price is less than the tax on the fixed / notified value (Rs {money(fixedTax)}).
+            </p>
+          )}
           {missing.length > 0 && (
             <p className="calc-warn">
               Missing on {source}: {missing.join(' and ')}. Close this, fill{' '}
@@ -124,9 +165,11 @@ export default function UnitPriceCalculator({
               Rs {unit} <span>per {unitLabel}</span>
             </div>
             <div className="calc-result-working">
-              {pct > 0
-                ? `${money(price)} ÷ ${1 + pct / 100} ÷ ${quantity} = ${unit}`
-                : `${money(price)} ÷ ${quantity} = ${unit}`}
+              {fixedTax != null
+                ? `(${money(price)} − ${money(fixedTax)}) ÷ ${quantity} = ${unit}`
+                : pct > 0
+                  ? `${money(price)} ÷ ${1 + pct / 100} ÷ ${quantity} = ${unit}`
+                  : `${money(price)} ÷ ${quantity} = ${unit}`}
             </div>
           </div>
         )}
