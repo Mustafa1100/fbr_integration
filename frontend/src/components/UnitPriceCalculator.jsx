@@ -37,6 +37,97 @@ export function fixedValueTax(saleType, fixedValue, units, rate) {
   return Math.round(((ratePercent(rate) / 100) * fixed * Number(units)) * 100) / 100
 }
 
+// Fixed / notified value (per UOM, excl. tax) from the retail price printed
+// on the box, tax included: price ÷ (1 + rate), to 2 decimals, e.g.
+// 100,000 ÷ 1.18 = 84,745.76. FBR taxes 3rd Schedule Goods at rate × this.
+export function fixedValueFromRetail(inclPrice, rate) {
+  const price = Number(inclPrice)
+  if (inclPrice === '' || !(price >= 0)) return null
+  return String(Math.round((price / (1 + ratePercent(rate) / 100)) * 100) / 100)
+}
+
+// Pop-up beside the Fixed / notified value field: the retail price including
+// sales tax in, the value excluding sales tax out.
+export function FixedValueCalculator({ rate, uom, onUse, onClose }) {
+  const [price, setPrice] = useState('')
+  const pct = ratePercent(rate)
+  const noRate = !(rate || '').trim()
+  const value = noRate ? null : fixedValueFromRetail(price, rate)
+  const tax = value != null ? Math.round((Number(price) - Number(value)) * 100) / 100 : null
+
+  return (
+    <Modal title="Calculate fixed / notified value" onClose={onClose} width={420}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (value != null) onUse(value)
+        }}
+      >
+        <div className="calc-help">
+          <p>
+            Enter the <b>retail price including sales tax</b> (as printed on the box) for one{' '}
+            {uom}. The sales tax is taken off, because FBR charges the tax on top of the fixed /
+            notified value:
+          </p>
+          <ol>
+            <li>
+              {pct > 0 ? (
+                <>
+                  The <b>{pct}% sales tax</b> is taken off: price ÷ {1 + pct / 100}.
+                </>
+              ) : (
+                <>
+                  <b>No tax is taken off</b> — the rate is <b>{rate || 'empty'}</b>, which isn&apos;t
+                  a percentage.
+                </>
+              )}
+            </li>
+          </ol>
+          {noRate && (
+            <p className="calc-warn">
+              Missing on the product form: Rate. Close this, fill it in, then open Calculate again.
+            </p>
+          )}
+        </div>
+
+        <div className="field">
+          <label>Retail price incl. tax, per {uom} (Rs)</label>
+          <input
+            type="number"
+            step="any"
+            min="0"
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            autoFocus
+          />
+        </div>
+
+        {value != null && (
+          <div className="calc-result">
+            <div className="calc-result-value">
+              Rs {money(value)} <span>per {uom}, excl. tax</span>
+            </div>
+            <div className="calc-result-working">
+              {pct > 0
+                ? `${money(price)} ÷ ${1 + pct / 100} = ${money(value)} (sales tax ${money(tax)})`
+                : `${money(price)} = ${money(value)}`}
+            </div>
+          </div>
+        )}
+
+        <div className="row-actions" style={{ justifyContent: 'flex-end', marginTop: 16 }}>
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" disabled={value == null}>
+            <Check size={16} /> Use this value
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
 // Small optional pop-up. quantity / rate come from where it's opened;
 // `source` names that place for the "fill these in first" note.
 export default function UnitPriceCalculator({

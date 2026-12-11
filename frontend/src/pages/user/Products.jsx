@@ -4,7 +4,7 @@ import { api } from '../../api'
 import { SALE_TYPE_VALUES } from '../../data/columnGuide'
 import HsCodePicker from '../../components/HsCodePicker'
 import Modal from '../../components/Modal'
-import UnitPriceCalculator from '../../components/UnitPriceCalculator'
+import UnitPriceCalculator, { FixedValueCalculator } from '../../components/UnitPriceCalculator'
 import { isPackPriced, unitPriceFromPack } from '../../packPricing'
 import { isCottonGinner } from '../../cottonWithholding'
 import PaginationBar from '../../components/PaginationBar'
@@ -406,14 +406,24 @@ function ProductModal({ product, uoms, scenarios, customFields, packPricing, onC
                 <label>
                   Fixed / notified value <span className="hint">(per {form.uom})</span>
                 </label>
-                <input
-                  type="number"
-                  step="any"
-                  min="0"
-                  value={form.fixed_notified_value}
-                  onChange={set('fixed_notified_value')}
-                  placeholder="0"
-                />
+                <div className="input-with-buttons">
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={form.fixed_notified_value}
+                    onChange={set('fixed_notified_value')}
+                    placeholder="0"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    onClick={() => setCalcOpen('fixed')}
+                    title="Work the value out from the retail price including sales tax"
+                  >
+                    <Calculator size={14} /> Calculate
+                  </button>
+                </div>
               </div>
               <div className="field">
                 <label>SRO schedule no.</label>
@@ -434,6 +444,17 @@ function ProductModal({ product, uoms, scenarios, customFields, packPricing, onC
       </form>
     </Modal>
     {/* After the form so it opens on top of it (a separate <form>, not nested). */}
+    {calcOpen === 'fixed' && (
+      <FixedValueCalculator
+        rate={form.rate}
+        uom={form.uom}
+        onUse={(value) => {
+          setForm({ ...form, fixed_notified_value: value })
+          setCalcOpen(null)
+        }}
+        onClose={() => setCalcOpen(null)}
+      />
+    )}
     {calcOpen === 'unit' && (
       <UnitPriceCalculator
         quantity={form.pack_size}
