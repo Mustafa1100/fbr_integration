@@ -131,12 +131,14 @@ XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 def download_grid_template(
     products: str = "",
     customers: bool = False,
+    discount: bool = False,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Excel template for the product-grid format: Date / Invoice No /
-    Buyer Name, then the chosen saved products (in the order given), and
-    optionally one row per saved customer."""
+    Buyer Name, then the chosen saved products (in the order given; as
+    "<name>/Discount" columns when ``discount``), and optionally one row
+    per saved customer."""
     ids = list(dict.fromkeys(int(x) for x in products.split(",") if x.strip().isdigit()))
     owned = {
         p.id: p
@@ -156,7 +158,7 @@ def download_grid_template(
             .order_by(Customer.name, Customer.id)
         ]
     return Response(
-        grid_upload.template_xlsx(chosen, names),
+        grid_upload.template_xlsx(chosen, names, discount),
         media_type=XLSX_TYPE,
         headers={"Content-Disposition": "attachment; filename=invoice_template_products.xlsx"},
     )

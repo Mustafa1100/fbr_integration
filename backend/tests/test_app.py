@@ -3742,6 +3742,66 @@ def test_grid_csv_and_pack_pricing(admin_headers):
     assert d["buyer_strn"] == "1200520501673"
 
 
+def test_grid_packs_slash_discount(admin_headers):
+    h, capstan, gold, _ = _grid_account(admin_headers, "grid6@example.com")
+    raw = _xlsx([
+        ["Date", "Invoice No", "Buyer Name", "Gold Leaf 20HL / discount", "CAPSTAN  FILTER 20 HL"],
+        ["2026-11-01", "D-1", "A-ONE", "3/1,250", "1"],   # typed discount replaces 10 x 3
+        ["2026-11-01", "D-2", "A-ONE", "2 / 0", "2"],     # 0 = no discount
+        ["2026-11-01", "D-3", "A-ONE", None, 1],          # plain column: saved discount (none)
+    ])
+    files = {"file": ("disc.xlsx", raw, XLSX)}
+    check = client.post("/api/uploads/check", files=files, headers=h).json()
+    assert check["format"] == "grid" and check["ok"], check
+    assert check["summary"]["lines"] == 5 and check["summary"]["packs"] == 9
+    up = client.post("/api/uploads", files=files, headers=h).json()
+    assert up["status"] == "completed", up
+
+    def items(no):
+        inv = next(i for i in client.get("/api/invoices", headers=h).json() if i["pos_invoice_no"] == no)
+        d = client.get(f"/api/invoices/{inv['id']}", headers=h).json()
+        return {i["productDescription"]: i for i in d["payload"]["items"]}
+
+    assert items("D-1")["GOLD LEAF 20HL"]["discount"] == 1250
+    assert items("D-1")["GOLD LEAF 20HL"]["quantity"] == 3
+    assert items("D-1")["CAPSTAN  FILTER 20 HL"]["quantity"] == 10
+    assert items("D-2")["GOLD LEAF 20HL"]["discount"] == 0
+    # The saved product keeps its own discount.
+    saved = {p["id"]: p for p in client.get("/api/products", headers=h).json()}
+    assert saved[gold["id"]]["discount"] == 10
+
+
+def test_grid_packs_slash_discount_problems(admin_headers):
+    h, *_ = _grid_account(admin_headers, "grid7@example.com")
+    raw = _xlsx([
+        ["Date", "Invoice No", "Buyer Name", "GOLD LEAF 20HL/Discount", "Capstan filter 20 hl",
+         "CAPSTAN FILTER 20 HL / Discount"],
+        ["2026-11-01", "E-1", "A-ONE", "1/ten", None, None],
+        ["2026-11-01", "E-2", "A-ONE", "1/-5", None, None],
+        ["2026-11-01", "E-3", "A-ONE", "0/20", None, None],
+        ["2026-11-01", "E-4", "A-ONE", "x/20", None, None],
+        ["2026-11-01", "E-5", "A-ONE", datetime(2026, 5, 10), None, None],  # Excel made 10/5 a date
+        ["2026-11-01", "E-6", "A-ONE", "1/2/3", None, None],
+        ["2026-11-01", "E-7", "A-ONE", "5", None, None],     # discount column needs packs/discount
+        ["2026-11-01", "E-8", "A-ONE", "5/", "3/100", None],  # plain column: packs only
+    ])
+    check = client.post("/api/uploads/check", files={"file": ("e.xlsx", raw, XLSX)}, headers=h).json()
+    assert check["format"] == "grid" and not check["ok"]
+    other = " | ".join(check["errors"]["other"])
+    assert 'Columns E and F are both "CAPSTAN FILTER 20 HL / Discount"' in other
+    assert 'Row 2, column D (GOLD LEAF 20HL): "1/ten" is not packs/discount: the discount is not' in other
+    assert '"1/-5" is not packs/discount: the discount is not an amount in Rs.' in other
+    assert '"0/20" has a discount but no packs.' in other
+    assert '"x/20" is not packs/discount: the packs are not a number.' in other
+    assert '"2026-05-10" looks like a date.' in other
+    assert '"1/2/3" is not packs/discount.' in other
+    assert 'Row 8, column D (GOLD LEAF 20HL): "5" is not packs/discount. Type both, like 10/500' in other
+    assert 'Row 9, column D (GOLD LEAF 20HL): "5/" is not packs/discount.' in other
+    assert ('Row 9, column E (CAPSTAN  FILTER 20 HL): "3/100" is not a number of packs. '
+            'To give a discount, name the column') in other
+    assert check["errors"]["products"] == []
+
+
 def test_grid_template_download(admin_headers):
     import io as _io
 
@@ -3752,6 +3812,10 @@ def test_grid_template_download(admin_headers):
     assert r.status_code == 200
     ws = _openpyxl.load_workbook(_io.BytesIO(r.content)).active
     assert [c.value for c in ws[1]] == ["Date", "Invoice No", "Buyer Name", "GOLD LEAF 20HL", "CAPSTAN  FILTER 20 HL"]
+    assert ws.cell(2, 4).number_format == "@"  # so Excel keeps 10/500 as typed
+    r2 = client.get(f"/api/uploads/grid-template?products={gold['id']},{capstan['id']}&discount=true", headers=h)
+    ws2 = _openpyxl.load_workbook(_io.BytesIO(r2.content)).active
+    assert [c.value for c in ws2[1]][3:] == ["GOLD LEAF 20HL/Discount", "CAPSTAN  FILTER 20 HL/Discount"]
     assert [ws.cell(n, 3).value for n in (2, 3)] == ["A-ONE", "AKRAM HYD NAWABSHAH"]
     # The untouched template is a valid grid with nothing entered.
     check = client.post("/api/uploads/check", files={"file": ("t.xlsx", r.content, XLSX)}, headers=h).json()

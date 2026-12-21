@@ -12,9 +12,9 @@ const nameKey = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase()
 function loadChoice() {
   try {
     const v = JSON.parse(localStorage.getItem(STORE_KEY) || '{}')
-    return { ids: Array.isArray(v.ids) ? v.ids : [], customers: v.customers !== false }
+    return { ids: Array.isArray(v.ids) ? v.ids : [], customers: v.customers !== false, discount: v.discount === true }
   } catch {
-    return { ids: [], customers: true }
+    return { ids: [], customers: true, discount: false }
   }
 }
 
@@ -33,6 +33,7 @@ export default function GridTemplateModal({ onClose, onStandardTemplate }) {
   const [products, setProducts] = useState(null)
   const [picked, setPicked] = useState([]) // product ids, in the order ticked
   const [withCustomers, setWithCustomers] = useState(true)
+  const [withDiscount, setWithDiscount] = useState(false)
   const [q, setQ] = useState('')
   const [selectedOnly, setSelectedOnly] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -47,6 +48,7 @@ export default function GridTemplateModal({ onClose, onStandardTemplate }) {
         const ids = new Set(list.map((p) => p.id))
         setPicked(saved.ids.filter((id) => ids.has(id)))
         setWithCustomers(saved.customers)
+        setWithDiscount(saved.discount)
       })
       .catch((e) => setError(e.message))
   }, [])
@@ -89,8 +91,12 @@ export default function GridTemplateModal({ onClose, onStandardTemplate }) {
     setBusy(true)
     setError('')
     try {
-      saveChoice({ ids: picked, customers: withCustomers })
-      const params = new URLSearchParams({ products: picked.join(','), customers: String(withCustomers) })
+      saveChoice({ ids: picked, customers: withCustomers, discount: withDiscount })
+      const params = new URLSearchParams({
+        products: picked.join(','),
+        customers: String(withCustomers),
+        discount: String(withDiscount),
+      })
       const resp = await api.getRaw(`/api/uploads/grid-template?${params}`)
       const url = URL.createObjectURL(await resp.blob())
       const a = document.createElement('a')
@@ -112,6 +118,9 @@ export default function GridTemplateModal({ onClose, onStandardTemplate }) {
       <p className="hint" style={{ marginTop: 0 }}>
         Tick the products to include. Each row of the file is one invoice: enter the date, invoice
         number, buyer name and the number of packs. Blank or 0 packs = not on that invoice.
+        With discount on, each product column is "Product/Discount": type packs/discount, e.g.
+        10/500 = 10 packs with Rs 500 off that line (it replaces the product's saved discount;
+        10/0 = no discount). Without it, type packs only and the saved discount is used.
       </p>
 
       {error && (
@@ -216,6 +225,10 @@ export default function GridTemplateModal({ onClose, onStandardTemplate }) {
           <label className="pick-row pick-option">
             <input type="checkbox" checked={withCustomers} onChange={(e) => setWithCustomers(e.target.checked)} />
             <span className="pick-name">Fill in my saved customer names (one per row)</span>
+          </label>
+          <label className="pick-row pick-option">
+            <input type="checkbox" checked={withDiscount} onChange={(e) => setWithDiscount(e.target.checked)} />
+            <span className="pick-name">With discount (enter packs/discount, e.g. 10/500)</span>
           </label>
         </>
       )}
