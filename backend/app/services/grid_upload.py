@@ -3,7 +3,10 @@
     Date | Invoice No | Buyer Name | <saved product> | <saved product> | ...
 
 Each cell is the number of packs of that product (blank / 0 = not on the
-invoice). The buyer is a saved customer (matched by name) and every product
+invoice). A heading written "<product>/Discount" makes a discount column:
+each filled cell there must be "packs/discount" such as 10/500 (Rs 500 off
+that line, used instead of the product's saved discount; 10/0 = none). A
+plain product column takes packs only and uses the saved discount. The buyer is a saved customer (matched by name) and every product
 heading is a saved product, so the file carries no FBR fields itself: they
 are filled in from the saved records, using exactly the same maths as the
 single-invoice form, and the result is fed through the normal upload
@@ -17,6 +20,7 @@ Buyer Name — so a file in the normal format never reaches this module.
 import csv
 import io
 import math
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
@@ -37,6 +41,9 @@ IGNORED_HEADINGS = {
     "total pack", "sr", "sr.", "sr no", "sr. no", "sr. no.", "s no", "s.no", "s. no",
 }
 SKIP_BUYERS = {"total", "grand total"}
+# "<product>/Discount" or "<product> / Discount" (any case).
+DISCOUNT_HEADING = re.compile(r"^(.*?)\s*/\s*discount$")
+DISCOUNT_SEPARATOR = "/"
 # The headings row is normally row 1; a title row or two above it is ignored.
 HEADER_SCAN_ROWS = 10
 MAX_LISTED = 30
@@ -134,8 +141,11 @@ def line_row(
     invoice_date: date,
     fbr: FbrSettings,
     target_env: str,
+    discount: float | None = None,
 ) -> dict[str, str]:
-    """One normal-format upload row for ``packs`` of a saved product."""
+    """One normal-format upload row for ``packs`` of a saved product.
+    ``discount`` (Rs, for the whole line) replaces the product's saved
+    per-pack discount when given."""
     pack_priced = bool(fbr.pack_pricing) and product.pack_price is not None
     quantity = _js_round(packs * product.pack_size, 4)
     if pack_priced:
@@ -169,7 +179,9 @@ def line_row(
         "fed_payable": _per_pack(product.fed_payable, packs),
         "extra_tax": _per_pack(product.extra_tax, packs),
         "sales_tax_withheld_at_source": _per_pack(product.st_withheld, packs),
-        "discount": _per_pack(product.discount, packs),
+        "discount": (
+            _per_pack(product.discount, packs) if discount is None else _num(_js_round(discount, 2))
+        ),
         "further_tax": _per_pack(product.further_tax, packs),
         "advance_tax": _per_pack(product.advance_tax, packs),
     }
@@ -232,6 +244,49 @@ def _rows_label(rows: list[int]) -> str:
     return f"Row {rows[0]}" if len(rows) == 1 else "Rows " + ", ".join(map(str, rows))
 
 
+def _amount(text: str) -> float | None:
+    """A number >= 0 (commas allowed), else None."""
+    try:
+        value = float(text.replace(",", ""))
+    except ValueError:
+        return None
+    return value if math.isfinite(value) and value >= 0 else None
+
+
+DATE_HINT = ("looks like a date. Excel changes 10/5 into a date: set the product columns "
+             "to Text (or use the downloaded template) and type it again.")
+
+
+def parse_cell(text: str, with_discount: bool) -> tuple[float, float | None] | str:
+    """A product cell. In a plain product column: packs only ("10"; the
+    saved discount applies). In a "<product>/Discount" column:
+    packs/discount, "10/500" or "10 / 500" = 10 packs with Rs 500 off the
+    line. Returns (packs, discount or None), or an error message."""
+    text = text.strip()
+    if not with_discount:
+        packs = _amount(text)
+        if packs is not None:
+            return packs, None
+        if DISCOUNT_SEPARATOR in text:
+            return ("is not a number of packs. To give a discount, name the column "
+                    '"<product>/Discount" and type packs/discount like 10/500.')
+        return DATE_HINT if parse_date(text) is not None else "is not a number of packs."
+    packs_text, sep, discount_text = (t.strip() for t in text.partition(DISCOUNT_SEPARATOR))
+    if not sep or DISCOUNT_SEPARATOR in discount_text or not packs_text or not discount_text:
+        if parse_date(text) is not None:
+            return DATE_HINT
+        return "is not packs/discount. Type both, like 10/500 (or 10/0 for no discount)."
+    packs = _amount(packs_text)
+    if packs is None:
+        return "is not packs/discount: the packs are not a number. Type it like 10/500."
+    discount = _amount(discount_text)
+    if discount is None:
+        return "is not packs/discount: the discount is not an amount in Rs. Type it like 10/500."
+    if discount > 0 and packs == 0:
+        return "has a discount but no packs."
+    return packs, discount
+
+
 def _by_name(records, attr: str) -> dict[str, list]:
     out: dict[str, list] = {}
     for r in records:
@@ -267,7 +322,7 @@ def build(
     )
 
     date_col = inv_col = buyer_col = None
-    product_cols: list[tuple[int, str, Product]] = []
+    product_cols: list[tuple[int, str, Product, bool]] = []  # bool: a /Discount column
     seen: dict[str, str] = {}
     for ci, heading in enumerate(header):
         key = name_key(heading)
@@ -284,6 +339,11 @@ def build(
             buyer_col = ci
             continue
         matches = products.get(key, [])
+        with_discount = False
+        if not matches and (m := DISCOUNT_HEADING.match(key)):
+            matches = products.get(m.group(1), [])
+            key = m.group(1)
+            with_discount = True
         if len(matches) == 1:
             if key in seen:
                 res.other.append(
@@ -292,7 +352,7 @@ def build(
                 )
             else:
                 seen[key] = letter
-                product_cols.append((ci, letter, matches[0]))
+                product_cols.append((ci, letter, matches[0], with_discount))
         elif matches:
             res.products.append(
                 f'Column {letter}: "{heading}" matches {len(matches)} saved products with '
@@ -330,25 +390,22 @@ def build(
         if name_key(buyer) in SKIP_BUYERS:
             continue
 
-        lines: list[tuple[Product, float]] = []
+        lines: list[tuple[Product, float, float | None]] = []
         row_ok = True
-        for ci, letter, product in product_cols:
-            text = cell(ci).replace(",", "")
+        for ci, letter, product, with_discount in product_cols:
+            text = cell(ci)
             if not text:
                 continue
-            try:
-                packs = float(text)
-            except ValueError:
-                packs = math.nan
-            if not math.isfinite(packs) or packs < 0:
+            parsed = parse_cell(text, with_discount)
+            if isinstance(parsed, str):
                 res.other.append(
-                    f'Row {row_no}, column {letter} ({product.description}): "{cell(ci)}" '
-                    "is not a number of packs."
+                    f'Row {row_no}, column {letter} ({product.description}): "{text}" {parsed}'
                 )
                 row_ok = False
                 continue
+            packs, discount = parsed
             if packs > 0:
-                lines.append((product, packs))
+                lines.append((product, packs, discount))
         if not lines and row_ok:
             continue  # nothing sold on this row
 
@@ -395,11 +452,11 @@ def build(
             continue
         buyers_used.add(customer.id)
         dates.append(invoice_date)
-        for product, packs in lines:
+        for product, packs, discount in lines:
             products_used.add(product.id)
             total_packs += packs
             res.rows.append(
-                (row_no, line_row(product, packs, customer, inv, invoice_date, fbr, target_env))
+                (row_no, line_row(product, packs, customer, inv, invoice_date, fbr, target_env, discount))
             )
 
     for name, rows in unknown.values():
@@ -432,13 +489,16 @@ def build(
 TEMPLATE_BLANK_ROWS = 200
 
 
-def template_xlsx(products: list[Product], buyer_names: list[str]) -> bytes:
+def template_xlsx(products: list[Product], buyer_names: list[str], with_discount: bool = False) -> bytes:
     """An Excel template: the fixed headings, then the chosen products'
-    exact saved names; optionally one row per saved customer."""
+    exact saved names ("<name>/Discount" when ``with_discount``);
+    optionally one row per saved customer. Product cells are Text so Excel
+    keeps 10/500 as typed instead of turning it into a date."""
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Invoices"
-    ws.append(["Date", "Invoice No", "Buyer Name", *[p.description for p in products]])
+    headings = [f"{p.description}/Discount" if with_discount else p.description for p in products]
+    ws.append(["Date", "Invoice No", "Buyer Name", *headings])
     for name in buyer_names:
         ws.append([None, None, name])
     head_font = Font(bold=True)
@@ -449,12 +509,15 @@ def template_xlsx(products: list[Product], buyer_names: list[str]) -> bytes:
     ws.column_dimensions["A"].width = 14
     ws.column_dimensions["B"].width = 16
     ws.column_dimensions["C"].width = max(24, min(40, max((len(n) for n in buyer_names), default=0) + 2))
-    for i, p in enumerate(products, start=4):
-        ws.column_dimensions[get_column_letter(i)].width = max(12, min(40, len(p.description) + 2))
-    # Dates show day first; invoice numbers stay text (keeps leading zeros).
+    for i, heading in enumerate(headings, start=4):
+        ws.column_dimensions[get_column_letter(i)].width = max(12, min(40, len(heading) + 2))
+    # Dates show day first; invoice numbers and product cells stay text
+    # (keeps leading zeros, and 10/500 isn't read as a date).
     for r in range(2, max(len(buyer_names), TEMPLATE_BLANK_ROWS) + 2):
         ws.cell(r, 1).number_format = "dd/mm/yyyy"
         ws.cell(r, 2).number_format = "@"
+        for c in range(4, len(headings) + 4):
+            ws.cell(r, c).number_format = "@"
     ws.freeze_panes = "D2"
     buf = io.BytesIO()
     wb.save(buf)
