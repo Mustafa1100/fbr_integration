@@ -4350,3 +4350,60 @@ def test_custom_field_on_invoice_flag(user_headers):
     assert {f["key"]: f["on_invoice"] for f in r.json()["layout"]["custom_fields"]}["grade"] is False
     # Put the layout back for the tests that follow.
     client.put("/api/settings/invoice-layout", json=layout, headers=user_headers)
+
+
+def test_reports_customer_and_product_wise(admin_headers):
+    import io as _io
+
+    import openpyxl as _openpyxl
+
+    h, capstan, gold, akram = _grid_account(admin_headers, "report1@example.com")
+    raw = _xlsx([
+        ["Date", "Invoice No", "Buyer Name", "CAPSTAN  FILTER 20 HL", "GOLD LEAF 20HL"],
+        ["2026-11-01", "R-1", "AKRAM HYD NAWABSHAH", 2, 3],   # 20 x 100 = 2,000; 3 x 500 = 1,500
+        ["2026-11-02", "R-2", "AKRAM HYD NAWABSHAH", 1, None],  # 1,000
+        ["2026-11-05", "R-3", "A-ONE", None, 1],               # 500
+    ])
+    up = client.post("/api/uploads", files={"file": ("r.xlsx", raw, XLSX)}, headers=h).json()
+    assert up["status"] == "completed", up
+
+    rep = client.get("/api/reports/customers?fbr_env=all", headers=h).json()
+    assert [g["name"] for g in rep["groups"]] == ["AKRAM HYD NAWABSHAH", "A-ONE"]
+    akram_g = rep["groups"][0]
+    assert akram_g["sub"] == "1234567" and akram_g["invoices"] == 2 and akram_g["value"] == 4500
+    lines = {ln["name"]: ln for ln in akram_g["lines"]}
+    assert lines["CAPSTAN  FILTER 20 HL"]["quantity"] == 30 and lines["CAPSTAN  FILTER 20 HL"]["invoices"] == 2
+    assert lines["CAPSTAN  FILTER 20 HL"]["value"] == 3000 and lines["CAPSTAN  FILTER 20 HL"]["tax"] == 540
+    gl = lines["GOLD LEAF 20HL"]
+    assert gl["value"] == 1500 and gl["tax"] == 285 and gl["discount"] == 30
+    assert gl["total"] == 1500 + 285 - 30
+    t = rep["totals"]
+    assert t["value"] == 5000 and t["invoices"] == 3 and t["groups"] == 2 and t["lines"] == 3
+    assert t["total"] == round(sum(g["total"] for g in rep["groups"]), 2)
+
+    rep = client.get("/api/reports/products?fbr_env=all", headers=h).json()
+    by_product = {g["name"]: g for g in rep["groups"]}
+    gold_g = by_product["GOLD LEAF 20HL"]
+    assert gold_g["quantity"] == 4 and gold_g["invoices"] == 2 and gold_g["value"] == 2000
+    assert [ln["name"] for ln in gold_g["lines"]] == ["AKRAM HYD NAWABSHAH", "A-ONE"]
+
+    # Filters: dates, search, and Live only (these are test invoices).
+    rep = client.get("/api/reports/customers?fbr_env=all&date_from=2026-11-02&date_to=2026-11-04", headers=h).json()
+    assert rep["totals"]["value"] == 1000
+    rep = client.get("/api/reports/products?fbr_env=all&q=gold", headers=h).json()
+    assert [g["name"] for g in rep["groups"]] == ["GOLD LEAF 20HL"]
+    assert client.get("/api/reports/customers", headers=h).json()["groups"] == []
+    assert client.get("/api/reports/nope", headers=h).status_code == 404
+    assert client.get("/api/reports/customers?fbr_env=x", headers=h).status_code == 400
+
+    # Excel export: group rows, product lines and the grand total.
+    r = client.get("/api/reports/customers/export?fbr_env=all", headers=h)
+    assert r.status_code == 200 and "customer_wise_report" in r.headers["content-disposition"]
+    rows = list(_openpyxl.load_workbook(_io.BytesIO(r.content)).active.iter_rows(values_only=True))
+    assert rows[3][:4] == ("Customer", "Product", "HS Code", "Unit")
+    assert rows[4][0] == "AKRAM HYD NAWABSHAH (1234567)" and rows[4][6] == 4500
+    assert rows[-1][0] == "Grand total" and rows[-1][6] == 5000
+
+    # Another user sees none of it.
+    other, *_ = _grid_account(admin_headers, "report2@example.com")
+    assert client.get("/api/reports/customers?fbr_env=all", headers=other).json()["groups"] == []

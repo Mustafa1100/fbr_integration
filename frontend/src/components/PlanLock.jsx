@@ -12,6 +12,7 @@ const PAGE_NAMES = [
   ['/uploads', 'Generate Invoices'],
   ['/products', 'Products'],
   ['/customers', 'Customers'],
+  ['/reports', 'Reports'],
   ['/columns', 'Column Guide'],
   ['/settings', 'Settings'],
 ]

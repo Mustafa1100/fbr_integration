@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   BookOpenText,
   CopyCheck,
   FlaskConical,
@@ -178,6 +179,11 @@ export default function Layout() {
             <NavLink to="/customers" className={link} title="Customers">
               <Contact size={18} />
               <span>Customers</span>
+              {locked && <Lock size={13} className="nav-lock" />}
+            </NavLink>
+            <NavLink to="/reports" className={link} title="Reports">
+              <BarChart3 size={18} />
+              <span>Reports</span>
               {locked && <Lock size={13} className="nav-lock" />}
             </NavLink>
             <NavLink to="/columns" className={link} title="Column Guide">
