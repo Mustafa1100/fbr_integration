@@ -1467,3 +1467,28 @@ input[type='number'] { -moz-appearance: textfield; appearance: textfield; }
 @media (min-width: 1100px) { .users-stats { grid-template-columns: 1.25fr 1.25fr repeat(4, 1fr); } }
 .stat-click { font: inherit; color: inherit; text-align: left; cursor: pointer; width: 100%; }
 .stat-click.selected { border-color: var(--brand-600); box-shadow: 0 0 0 2px var(--brand-50), var(--shadow-sm); }
+
+/* ── Reports ───────────────────────────────────────────────────────── */
+.report-tabs > button { height: 38px; padding: 0 16px; font-size: 0.85rem; }
+.report-table th, .report-table td { padding-left: 10px; padding-right: 10px; }
+.report-table th:first-child, .report-table td:first-child { padding-left: 22px; min-width: 210px; }
+.report-table th:last-child, .report-table td:last-child { padding-right: 22px; }
+.report-table td { font-size: 0.84rem; }
+.report-table th.num, .report-table td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.report-table td.report-sub { white-space: nowrap; }
+.report-table td.report-uom { max-width: 100px; }
+.report-table th { white-space: normal; vertical-align: bottom; }
+.report-table-bar {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 22px; border-bottom: 1px solid var(--border); font-size: 0.85rem;
+}
+.report-table tr.report-group { cursor: pointer; background: #f6f8fb; }
+.report-table tr.report-group:hover { background: #eef2f7; }
+.report-table tr.report-group td { color: var(--text); font-weight: 600; }
+.report-group-name { display: inline-flex; align-items: flex-start; gap: 6px; }
+.report-group-name svg { flex-shrink: 0; margin-top: 2px; }
+.report-table tr.report-line td { padding-top: 9px; padding-bottom: 9px; }
+.report-table tr.report-line td:first-child { padding-left: 45px; }
+.report-table tr.report-total td {
+  font-weight: 700; color: var(--text); background: #e8f0fe; border-top: 2px solid var(--border);
+}

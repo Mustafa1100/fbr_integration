@@ -21,6 +21,7 @@ import Receipt from './pages/user/Receipt'
 import PrintReceipts from './pages/user/PrintReceipts'
 import Products from './pages/user/Products'
 import Customers from './pages/user/Customers'
+import Reports from './pages/user/Reports'
 import Uploads from './pages/user/Uploads'
 
 function homeFor(user) {
@@ -194,6 +195,14 @@ export default function App() {
           element={
             <RequireAuth role="user">
               <Customers />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/reports"
+          element={
+            <RequireAuth role="user">
+              <Reports />
             </RequireAuth>
           }
         />
