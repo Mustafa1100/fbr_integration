@@ -55,7 +55,7 @@ export default function Reports() {
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [collapsed, setCollapsed] = useState(() => new Set())
+  const [expanded, setExpanded] = useState(() => new Set()) // groups start collapsed
   const [exporting, setExporting] = useState(false)
 
   useEffect(() => {
@@ -80,7 +80,7 @@ export default function Reports() {
       .then((r) => {
         if (cancelled) return
         setReport(r)
-        setCollapsed(new Set())
+        setExpanded(new Set())
       })
       .catch((e) => !cancelled && setError(e.message))
       .finally(() => !cancelled && setLoading(false))
@@ -112,7 +112,7 @@ export default function Reports() {
   }
 
   function toggle(i) {
-    setCollapsed((prev) => {
+    setExpanded((prev) => {
       const next = new Set(prev)
       if (next.has(i)) next.delete(i)
       else next.add(i)
@@ -122,7 +122,7 @@ export default function Reports() {
 
   const k = KINDS[kind]
   const groups = report?.groups || []
-  const allCollapsed = groups.length > 0 && collapsed.size === groups.length
+  const allExpanded = groups.length > 0 && expanded.size === groups.length
   const filtersActive = q.trim() !== '' || dateFrom !== '' || dateTo !== ''
 
   return (
@@ -249,9 +249,9 @@ export default function Reports() {
             <button
               type="button"
               className="link-button"
-              onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(groups.map((_, i) => i)))}
+              onClick={() => setExpanded(allExpanded ? new Set() : new Set(groups.map((_, i) => i)))}
             >
-              {allCollapsed ? 'Expand all' : 'Collapse all'}
+              {allExpanded ? 'Collapse all' : 'Expand all'}
             </button>
           </div>
           <div style={{ overflowX: 'auto' }}>
@@ -275,7 +275,7 @@ export default function Reports() {
               </thead>
               <tbody>
                 {groups.map((g, i) => {
-                  const open = !collapsed.has(i)
+                  const open = expanded.has(i)
                   return (
                     <Fragment key={i}>
                       <tr className="report-group" onClick={() => toggle(i)}>
@@ -304,7 +304,8 @@ export default function Reports() {
               </tbody>
               <tfoot>
                 <tr className="report-total">
-                  <td colSpan={3}>Grand total</td>
+                  <td colSpan={2}>Grand total</td>
+                  <td className="report-uom">{report.totals.uom}</td>
                   <Amounts row={report.totals} />
                 </tr>
               </tfoot>

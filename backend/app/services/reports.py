@@ -148,18 +148,30 @@ def build(
         line.add(inv_id, qty, value, tax, disc)
         grand.add(inv_id, qty, value, tax, disc)
 
+    def one_unit(summary: dict, lines) -> None:
+        """Quantities only add up when every line has the same unit; then
+        the unit is shown with the sum, otherwise the quantity is blank."""
+        units = {_key(ln.uom) for ln in lines}
+        if len(units) == 1:
+            summary["uom"] = next(iter(lines)).uom
+        else:
+            summary["uom"] = ""
+            summary["quantity"] = None
+
     out = []
+    all_lines = []
     for g in groups.values():
         summary = g["sum"].out()
+        one_unit(summary, list(g["lines"].values()))
+        all_lines += g["lines"].values()
         lines = sorted((ln.out() for ln in g["lines"].values()), key=lambda r: (-r["total"], r["name"].casefold()))
-        # A customer's products have different units, so their quantities
-        # can't be added up; a product's customers share its unit.
-        if kind == "customers":
-            summary["quantity"] = None
         out.append({**summary, "lines": lines})
     out.sort(key=lambda r: (-r["total"], r["name"].casefold()))
     totals = grand.out()
-    totals["quantity"] = None
+    if all_lines:
+        one_unit(totals, all_lines)
+    else:
+        totals.update(uom="", quantity=None)
     totals.update({"groups": len(out), "lines": sum(len(g["lines"]) for g in out)})
     return {"groups": out, "totals": totals}
 
@@ -220,7 +232,7 @@ def to_xlsx(report: dict, kind: str, fbr_env, date_from, date_to, q) -> bytes:
             ws.append(["", ln["name"], ln["sub"], ln["uom"], *amounts(ln)])
     t = report["totals"]
     ws.append([])
-    ws.append(["Grand total", "", "", "", *amounts(t)])
+    ws.append(["Grand total", "", "", t.get("uom", ""), *amounts(t)])
     for c in ws[ws.max_row]:
         c.font = Font(bold=True)
         c.fill = head_fill

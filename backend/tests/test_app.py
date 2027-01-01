@@ -4371,6 +4371,9 @@ def test_reports_customer_and_product_wise(admin_headers):
     assert [g["name"] for g in rep["groups"]] == ["AKRAM HYD NAWABSHAH", "A-ONE"]
     akram_g = rep["groups"][0]
     assert akram_g["sub"] == "1234567" and akram_g["invoices"] == 2 and akram_g["value"] == 4500
+    # Every product has the same unit, so quantities add up (30 + 3).
+    assert akram_g["uom"] == "Numbers, pieces, units" and akram_g["quantity"] == 33
+    assert rep["totals"]["quantity"] == 34 and rep["totals"]["uom"] == "Numbers, pieces, units"
     lines = {ln["name"]: ln for ln in akram_g["lines"]}
     assert lines["CAPSTAN  FILTER 20 HL"]["quantity"] == 30 and lines["CAPSTAN  FILTER 20 HL"]["invoices"] == 2
     assert lines["CAPSTAN  FILTER 20 HL"]["value"] == 3000 and lines["CAPSTAN  FILTER 20 HL"]["tax"] == 540
@@ -4403,6 +4406,19 @@ def test_reports_customer_and_product_wise(admin_headers):
     assert rows[3][:4] == ("Customer", "Product", "HS Code", "Unit")
     assert rows[4][0] == "AKRAM HYD NAWABSHAH (1234567)" and rows[4][6] == 4500
     assert rows[-1][0] == "Grand total" and rows[-1][6] == 5000
+
+    # A product in another unit: the customer's quantity can't be added up.
+    client.post("/api/products", json={"description": "Bran", "hs_code": "2302.3000", "uom": "KG",
+                                       "rate": "18%", "pack_size": 1, "unit_price": 10}, headers=h)
+    raw = _xlsx([["Date", "Invoice No", "Buyer Name", "Bran"], ["2026-12-01", "R-4", "AKRAM HYD NAWABSHAH", 5]])
+    assert client.post("/api/uploads", files={"file": ("b.xlsx", raw, XLSX)}, headers=h).json()["status"] == "completed"
+    rep = client.get("/api/reports/customers?fbr_env=all", headers=h).json()
+    akram_g = next(g for g in rep["groups"] if g["name"] == "AKRAM HYD NAWABSHAH")
+    assert akram_g["quantity"] is None and akram_g["uom"] == ""
+    assert rep["totals"]["quantity"] is None
+    bran = next(g for g in client.get("/api/reports/products?fbr_env=all", headers=h).json()["groups"]
+                if g["name"] == "Bran")
+    assert bran["uom"] == "KG" and bran["quantity"] == 5
 
     # Another user sees none of it.
     other, *_ = _grid_account(admin_headers, "report2@example.com")
